@@ -5,7 +5,7 @@ def database_connect():
         conn = psycopg2.connect(
             dbname="dataset_mgmt",
             user="postgres",          # change if you use a different user
-            password="Sweetefua@8352", # <-- put your Postgres password here
+            password="###########", # <-- put your Postgres password here
             host="localhost",
             port="5432"
         )
