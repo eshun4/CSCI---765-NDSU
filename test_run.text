@@ -1,0 +1,102 @@
+cd C:/Users/onlyj/ai_dataset_mgmt
+./venv/Scripts/Activate.ps1
+
+python ./src/cli.py add-dataset Iris --form structured --source-url "https://archive.ics.uci.edu/ml/datasets/iris" --instances 150 --features 4
+
+python ./src/cli.py add-version Iris 1.0.0 `
+  --changelog "Initial version loaded from original CSV"
+
+python ./src/cli.py ingest-csv Iris 1.0.0 ./data/iris.csv `
+  --batch-size 50 `
+  --no-header   # or --has-header if your file has a header
+
+python ./src/cli.py list-columns Iris 1.0
+
+python .\src\cli.py export Iris 1.0.0 .\exports\iris_setosa_ge5.csv --filters col_5=Iris-setosa,col_1_gte=5.0 --limit 20
+
+
+
+
+
+to launch terminal:
+psql -h localhost -p 5432 -U postgres
+\c dataset_mgmt
+
+
+
+
+-- All datasets
+SELECT *
+FROM datasets
+ORDER BY created_at DESC;
+
+-- Just the Iris dataset
+SELECT *
+FROM datasets
+WHERE dset_name = 'Iris';
+
+-- All versions for Iris
+SELECT v.*
+FROM versions v
+JOIN datasets d ON d.dataset_id = v.dataset_id
+WHERE d.dset_name = 'Iris'
+ORDER BY v.created_at DESC;
+
+-- Check specifically for a version
+SELECT v.*
+FROM versions v
+JOIN datasets d ON d.dataset_id = v.dataset_id
+WHERE d.dset_name = 'Iris'
+  AND v.semver = '1.0.0';
+
+  -- Count how many samples exist for Iris 1.0.0
+SELECT d.dset_name,
+       v.semver,
+       COUNT(*) AS sample_count
+FROM samples s
+JOIN versions v ON v.d_version_id = s.d_version_id
+JOIN datasets d ON d.dataset_id = v.dataset_id
+WHERE d.dset_name = 'Iris'
+  AND v.semver = '1.0.0'
+GROUP BY d.dset_name, v.semver;
+
+-- Look at a few raw JSON rows
+SELECT s.sample_id,
+       s.row_json
+FROM samples s
+JOIN versions v ON v.d_version_id = s.d_version_id
+JOIN datasets d ON d.dataset_id = v.dataset_id
+WHERE d.dset_name = 'Iris'
+  AND v.semver = '1.0.0'
+LIMIT 5;
+
+
+
+-- INGEST_CSV (success) and INGEST_CSV_FAILED (errors)
+SELECT
+    audit_id,
+    created_at,
+    action,
+    target_table,
+    details->>'dataset'       AS dataset,
+    details->>'semver'        AS semver,
+    details->>'csv_path'      AS csv_path,
+    details->>'total_inserted' AS total_inserted,
+    details->>'error'         AS error_text
+FROM audit_log
+WHERE action IN ('INGEST_CSV', 'INGEST_CSV_FAILED')
+ORDER BY created_at DESC
+LIMIT 10;
+
+-- Compare what ingest_logs says vs actual sample counts
+SELECT
+    d.dset_name,
+    v.semver,
+    il.total_records         AS logged_total_records,
+    COUNT(s.sample_id)       AS actual_samples
+FROM ingest_logs il
+JOIN versions v ON v.d_version_id = il.d_version_id
+JOIN datasets d ON d.dataset_id = v.dataset_id
+LEFT JOIN samples s ON s.d_version_id = il.d_version_id
+GROUP BY d.dset_name, v.semver, il.total_records
+ORDER BY d.dset_name, v.semver;
